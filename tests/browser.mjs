@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+})
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error))
+  await page.goto(process.env.STUDIO_URL ?? 'http://localhost:3000')
+  const lyrics = page.getByRole('textbox', { name: 'Пісенний текст' })
+  const button = name => page.getByRole('button', { name, exact: true })
+  assert.match(await lyrics.inputValue(), /\[Приспів\]/)
+  await button('Редакції').click()
+  await button('Зафіксувати оригінал').click()
+  await lyrics.fill('[ПРИПЕВ]\nЁжик, ёжик\nЛес вскрылся')
+  await page.getByLabel('Мова тексту').selectOption('ru')
+  await button('Редакції').click()
+  await button('Зберегти редакцію').click()
+  await button('Темна тема').click()
+  await page.reload()
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
+  assert.equal(await page.getByLabel('Мова тексту').inputValue(), 'ru')
+  await button('Повтори').click()
+  await page.getByText('ёжик', { exact: false }).last().waitFor()
+  await button('Співучість').click()
+  await button('Рядок 3').first().click()
+  assert.equal(await lyrics.evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)), 'Лес вскрылся')
+  await button('Перевірка ChatGPT').click()
+  assert.match(await page.getByLabel('Запит для ChatGPT').inputValue(), /російська/)
+  const response = page.getByLabel('Відповідь JSON')
+  const review = quote => JSON.stringify({ version: 1, findings: [{ line: 2, quote, category: 'style', criterion: 'imagery', comment: 'Додайте образ.' }] })
+  await response.fill(review('Інший рядок'))
+  await button('Імпортувати зауваження').click()
+  await page.getByRole('alert').waitFor()
+  await response.fill(review('Ёжик, ёжик'))
+  await button('Імпортувати зауваження').click()
+  await page.getByText('Додайте образ.', { exact: true }).waitFor()
+  await lyrics.press('End')
+  await lyrics.press('!')
+  await page.getByText(/Текст або мова змінилися/).waitFor()
+  await button('Редакції').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Відновити' }).first().click()
+  assert.match(await lyrics.inputValue(), /Доки місто/)
+  await page.locator('input[type=file]').setInputFiles({ name: 'Тест.txt', mimeType: 'text/plain', buffer: Buffer.from('\uFEFF[Куплет]\r\nТиха ніч') })
+  await page.getByRole('heading', { name: 'Тест', exact: true }).waitFor()
+  assert.equal(await lyrics.inputValue(), '[Куплет]\nТиха ніч')
+  const downloadEvent = page.waitForEvent('download')
+  await button('Експорт TXT').click()
+  const download = await downloadEvent
+  assert.equal(download.suggestedFilename(), 'Тест.txt')
+  assert.equal(await readFile(await download.path(), 'utf8'), '[Куплет]\nТиха ніч')
+  await page.setViewportSize({ width: 360, height: 800 })
+  const [editor, analysis] = await page.locator('.panel').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+  assert.ok(analysis.top > editor.bottom)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360)
+  assert.deepEqual(errors, [])
+  console.log('Chromium: editing, language, navigation, history, reload, theme, review, TXT and mobile layout passed.')
+} finally {
+  await browser.close()
+}
