@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, AudioLines, Check, ChevronDown, Clock3, Copy, FileText, Info, ListMusic, Moon, Plus, Repeat2, Sparkles, Sun } from 'lucide-react'
@@ -24,6 +25,7 @@ function App() {
   const [view, setView] = useState<'byLine' | 'rhythm' | 'repeat' | 'vocal'>('byLine')
   const [json, setJson] = useState('')
   const [reviewError, setReviewError] = useState('')
+  const [reviewing, setReviewing] = useState(false)
   const editor = useRef<HTMLTextAreaElement>(null)
   const gutter = useRef<HTMLDivElement>(null)
   const promptBox = useRef<HTMLTextAreaElement>(null)
@@ -126,6 +128,33 @@ function App() {
     }
   }
 
+  async function requestReview() {
+    if (reviewing) return
+    const { text, language } = draft
+    setReviewing(true)
+    setReviewError('')
+    setMessage('')
+    try {
+      const response = await fetch('/api/codex-review', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        const code = String(payload.error)
+        setReviewError(Object.hasOwn(t.codexErrors, code) ? t.codexErrors[code as keyof typeof t.codexErrors] : t.codexErrors.connection)
+        return
+      }
+      const data = parseReview(JSON.stringify(payload.review), text, language)
+      setStudio(state => ({ ...state, review: { source: text, language, data } }))
+      setMessage(t.codexComplete)
+    } catch (error) {
+      setReviewError(error instanceof TypeError ? t.codexErrors.connection : t.codexErrors.invalid)
+    } finally {
+      setReviewing(false)
+    }
+  }
+
   const views = [{ id: 'byLine', icon: ListMusic }, { id: 'rhythm', icon: Activity },
     { id: 'repeat', icon: Repeat2 }, { id: 'vocal', icon: AudioLines }] as const
 
@@ -209,6 +238,12 @@ function App() {
             </div>
             <div className="info"><Info size={17}/><p>{t.note}</p></div>
           </> : <div className="review">
+            {import.meta.env.MODE === 'codex' && <>
+              <button className="primary" disabled={reviewing || !counts.length} onClick={requestReview}>
+                {reviewing ? t.codexRunning : t.codexReview}
+              </button>
+              <p className="muted">{t.codexNotice}</p>
+            </>}
             <p className="muted">{t.aiHelp}</p>
             <label>{t.prompt}<textarea ref={promptBox} rows={4} readOnly value={prompt}/></label>
             <button disabled={!counts.length} onClick={async () => {
@@ -216,7 +251,7 @@ function App() {
               catch { promptBox.current?.select(); setMessage(t.copyError) }
             }}><Copy size={15}/>{t.copy}</button>
             <label>{t.response}<textarea rows={4} value={json} onChange={event => { setJson(event.target.value); setReviewError('') }} placeholder={'{"version":1,"findings":[]}'} /></label>
-            <button className="primary" disabled={!json.trim() || !counts.length} onClick={importReview}>{t.importReview}</button>
+            <button className="primary" disabled={reviewing || !json.trim() || !counts.length} onClick={importReview}>{t.importReview}</button>
             {reviewError && <p className="warning" role="alert">{reviewError}</p>}
             {review && (currentReview ? <div className="findings">
               {!review.data.findings.length && <p className="muted">{t.noFindings}</p>}
@@ -232,7 +267,7 @@ function App() {
           </div>}
         </section>
       </div>
-      <footer><AudioLines size={15}/> Lyrics Studio <span>v0.1</span></footer>
+      <footer><AudioLines size={15}/> Lyrics Studio <span>v0.2</span></footer>
     </main>
     <div role="status" className={message ? 'notice' : ''}>{message && <>{message}<button onClick={() => setMessage('')} aria-label={t.close}>×</button></>}</div>
     <dialog ref={history} aria-labelledby="history-title">
