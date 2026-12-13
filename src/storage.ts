@@ -18,9 +18,9 @@ export const initial: Studio = {
   original: null, revisions: [], theme: 'light', review: null,
 }
 
-export function loadStudio(store: Pick<Storage, 'getItem'>): Studio {
+export function loadStudio(store: Pick<Storage, 'getItem'>, storageKey = key): Studio {
   try {
-    const raw = store.getItem(key)
+    const raw = store.getItem(storageKey)
     if (!raw) return initial
     const value = JSON.parse(raw)
     if (!value.draft || typeof value.draft.text !== 'string' ||
@@ -32,6 +32,6 @@ export function loadStudio(store: Pick<Storage, 'getItem'>): Studio {
   }
 }
 
-export function saveStudio(store: Pick<Storage, 'setItem'>, studio: Studio) {
-  store.setItem(key, JSON.stringify(studio))
+export function saveStudio(store: Pick<Storage, 'setItem'>, studio: Studio, storageKey = key) {
+  store.setItem(storageKey, JSON.stringify(studio))
 }

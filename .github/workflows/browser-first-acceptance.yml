@@ -1,0 +1,28 @@
+name: Browser First HTTPS acceptance
+on:
+  push:
+    branches:
+      - experiment/browser-first
+
+permissions:
+  contents: read
+
+jobs:
+  pages-browser:
+    runs-on: ubuntu-latest
+    container: node:22-bookworm-slim
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox
+      - name: Verify no local media or Codex executables
+        run: |
+          for tool in codex ffmpeg ffprobe yt-dlp; do
+            if command -v "$tool"; then
+              echo "$tool unexpectedly exists" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' 'Codex, FFmpeg, FFprobe and yt-dlp absent from PATH'
+      - run: node tests/pages-browser-first.mjs

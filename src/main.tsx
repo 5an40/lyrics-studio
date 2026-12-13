@@ -8,6 +8,9 @@ import { loadStudio, saveStudio, type Draft, type Revision } from './storage'
 import { uk as t } from './uk'
 import './style.css'
 
+const browserFirst = import.meta.env.MODE === 'browser-first'
+const storageKey = browserFirst ? 'lyrics-studio.browser-first.v1' : undefined
+
 function snapshot(draft: Draft): Revision {
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
   return { ...draft, id, date: new Date().toISOString() }
@@ -18,7 +21,7 @@ function sameDraft(a: Draft, b: Draft) {
 }
 
 function App() {
-  const [studio, setStudio] = useState(() => loadStudio(localStorage))
+  const [studio, setStudio] = useState(() => loadStudio(localStorage, storageKey))
   const [saved, setSaved] = useState(true)
   const [message, setMessage] = useState('')
   const [mode, setMode] = useState<'local' | 'ai'>('local')
@@ -43,7 +46,7 @@ function App() {
 
   useEffect(() => {
     try {
-      saveStudio(localStorage, studio)
+      saveStudio(localStorage, studio, storageKey)
       setSaved(true)
     } catch {
       setSaved(false)
@@ -244,6 +247,7 @@ function App() {
               </button>
               <p className="muted">{t.codexNotice}</p>
             </>}
+            {browserFirst && <p className="muted">{t.browserReview}</p>}
             <p className="muted">{t.aiHelp}</p>
             <label>{t.prompt}<textarea ref={promptBox} rows={4} readOnly value={prompt}/></label>
             <button disabled={!counts.length} onClick={async () => {
