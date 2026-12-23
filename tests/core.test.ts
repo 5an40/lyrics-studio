@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { analyze } from '../src/analysis'
 import { buildPrompt, categories, criteria, parseReview } from '../src/review'
-import { initial, loadStudio, saveStudio } from '../src/storage'
+import { initial, loadStudio, saveStudio, loadWorkspace, saveWorkspace } from '../src/storage'
 
 test('preserves physical line numbers, handles CRLF, counts vowels and recognizes sections', () => {
   const result = analyze('[Куплет 1]\r\nЇжак і єнот\r\nТінь\r\n\r\n[Приспів]\r\nСпіваю я', 'uk')
@@ -43,4 +43,29 @@ test('local storage round trip and fallback on malformed data', () => {
   saveStudio(store, studio)
   expect(loadStudio(store)).toEqual(studio)
   expect(loadStudio({ getItem: () => '{' })).toEqual(initial)
+})
+
+import { sunoSongUrl, musicRequest } from '../src/music'
+test('fresh tabs retain history but never silently load last lyrics; reload resumes only the same tab', () => {
+  const memory = () => { const map = new Map<string,string>(); return { getItem:(key:string)=>map.get(key)??null, setItem:(key:string,value:string)=>{map.set(key,value)} } }
+  const local = memory(), tab1 = memory(), tab2 = memory()
+  const first = loadWorkspace(local,tab1)
+  expect(first.draft.text).toBe('')
+  const draft = {title:'Весна',text:'Весна іде',language:'uk' as const}
+  saveWorkspace(local,tab1,{...first,draft})
+  const fresh = loadWorkspace(local,tab2)
+  expect(fresh.draft.text).toBe('')
+  expect(fresh.revisions.some(rev=>rev.text===draft.text)).toBe(true)
+  saveWorkspace(local,tab2,fresh)
+  expect(loadStudio(local).draft).toEqual(draft)
+  expect(loadWorkspace(local,tab1,undefined,true).draft).toEqual(draft)
+  expect(loadWorkspace(local,tab2,undefined,true).draft.text).toBe('')
+})
+test('music requests preserve exact lyrics and reject unsafe song links',()=>{
+  const draft={title:'Весна',text:'[Куплет]\nВесна іде',language:'uk' as const}
+  expect(musicRequest(draft,' Іспанська гітара ','female')).toEqual({title:'Весна',lyrics:draft.text,style:'Іспанська гітара',vocal_gender:'female'})
+  const id='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+  expect(sunoSongUrl('https://suno.com/song/'+id+'?x=1')).toBe('https://suno.com/song/'+id)
+  expect(sunoSongUrl('https://suno.com.evil/song/'+id)).toBeNull()
+  expect(sunoSongUrl('javascript:alert(1)')).toBeNull()
 })

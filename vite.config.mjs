@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import { buildPrompt, parseReview } from './src/review'
 import { reviewWithCodex } from './server/codex.mjs'
+import { sunoMiddleware } from './server/suno.mjs'
 
 function codexReview() {
   let busy = false
@@ -49,13 +50,13 @@ function codexReview() {
 
 export default defineConfig(({ mode }) => ({
   test: { include: ['tests/**/*.test.ts'] },
-  ...(mode === 'codex' ? {
+  ...(['codex','studio-local'].includes(mode) ? {
     server: {
       host: '127.0.0.1', port: 54191, strictPort: true,
       watch: { ignored: ['**/.codex-local/**'] },
       fs: { allow: ['.'], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.codex-local/**'] },
     },
     preview: { host: '127.0.0.1', port: 54191, strictPort: true },
-    plugins: [codexReview()],
+    plugins: [...(mode === 'codex' ? [codexReview()] : []), sunoMiddleware()],
   } : {}),
 }))
