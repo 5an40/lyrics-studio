@@ -137,3 +137,17 @@ dialog .section-actions { margin-bottom: 12px; }
   .editor-frame { height: 335px; }
   .mode button { font-size: .72rem; padding-inline: 2px; }
 }
+.session-actions, .provider-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+.provider-bar { padding:12px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+.provider-bar strong { display:block; font-size:.88rem; }
+.provider-bar small { display:block; color:var(--muted); font-size:.72rem; }
+.provider-bar select { width:auto; margin:0; }
+.link-button { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--surface); color:var(--ink); text-decoration:none; border-radius:8px; padding:8px 11px; font-size:.82rem; font-weight:600; }
+.link-button:hover { background:var(--soft); }
+.music-panel { margin-top:20px; }
+.music-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; }
+.music-grid > div { min-width:0; }
+.music-grid a:not(.link-button) { color:var(--accent); font-size:.82rem; overflow-wrap:anywhere; }
+.direct-status { width:100%; display:grid; gap:8px; border:1px solid var(--line); padding:12px; border-radius:10px; }
+@media(max-width:850px) { .music-grid { grid-template-columns:1fr; } }
+@media(max-width:490px) { .provider-bar { gap:6px; } .provider-bar > div { flex-basis:100%; } }

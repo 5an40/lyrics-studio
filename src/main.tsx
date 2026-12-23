@@ -4,24 +4,26 @@ import { createRoot } from 'react-dom/client'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, AudioLines, Check, ChevronDown, Clock3, Copy, FileText, Info, ListMusic, Moon, Plus, Repeat2, Sparkles, Sun } from 'lucide-react'
 import { analyze } from './analysis'
 import { buildPrompt, categories, criteria, parseReview } from './review'
-import { loadStudio, saveStudio, type Draft, type Revision } from './storage'
+import { loadStudio, loadWorkspace, saveWorkspace, freshStudio, hasDraft, snapshot, sameDraft, type Draft } from './storage'
+import { aiProviders } from './music'
+import { MusicPanel } from './MusicPanel'
 import { uk as t } from './uk'
 import './style.css'
 
 const browserFirst = import.meta.env.MODE === 'browser-first'
 const storageKey = browserFirst ? 'lyrics-studio.browser-first.v1' : undefined
 
-function snapshot(draft: Draft): Revision {
-  const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-  return { ...draft, id, date: new Date().toISOString() }
-}
-
-function sameDraft(a: Draft, b: Draft) {
-  return a.text === b.text && a.title === b.title && a.language === b.language
-}
-
 function App() {
-  const [studio, setStudio] = useState(() => loadStudio(localStorage, storageKey))
+  const [studio, setStudio] = useState(() => {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    return loadWorkspace(localStorage, sessionStorage, storageKey, navigation?.type === 'reload' || navigation?.type === 'back_forward')
+  })
+  const last = loadStudio(localStorage, storageKey).draft
+  const [provider,setProvider] = useState(() => {
+    try { return aiProviders.find(p=>p.id===localStorage.getItem((storageKey??'lyrics-studio.v1')+'.ai'))?.id ?? 'chatgpt' }
+    catch { return 'chatgpt' }
+  })
+  const selectedProvider = aiProviders.find(p=>p.id===provider) ?? aiProviders[0]
   const [saved, setSaved] = useState(true)
   const [message, setMessage] = useState('')
   const [mode, setMode] = useState<'local' | 'ai'>('local')
@@ -46,7 +48,7 @@ function App() {
 
   useEffect(() => {
     try {
-      saveStudio(localStorage, studio, storageKey)
+      saveWorkspace(localStorage, sessionStorage, studio, storageKey)
       setSaved(true)
     } catch {
       setSaved(false)
@@ -91,7 +93,7 @@ function App() {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(await input.arrayBuffer()).replace(/\r\n?/g, '\n')
       setStudio(state => {
         const nextDraft = { ...state.draft, title: input.name.replace(/\.txt$/i, ''), text }
-        const archive = [snapshot(state.draft)]
+        const archive = hasDraft(state.draft) ? [snapshot(state.draft)] : []
         if (state.original && !sameDraft(state.original, state.draft)) archive.push(snapshot(state.original))
         return { ...state, original: nextDraft, draft: nextDraft, review: null,
           revisions: [...archive, ...state.revisions] }
@@ -115,7 +117,7 @@ function App() {
 
   function restore(version: Draft) {
     const { title, text, language } = version
-    setStudio(state => ({ ...state, draft: { title, text, language }, revisions: [snapshot(state.draft), ...state.revisions] }))
+    setStudio(state => ({ ...state, draft: { title, text, language }, revisions: [...(hasDraft(state.draft) && !sameDraft(state.draft,version) ? [snapshot(state.draft)] : []), ...state.revisions] }))
     history.current?.close()
     setMessage(t.restored)
   }
@@ -186,6 +188,20 @@ function App() {
       <div className="page-heading"><div><p className="eyebrow">{t.intro}</p><h1>{draft.title.trim() || t.untitled}</h1></div>
         <span className={'save-state' + (saved ? '' : ' warning')} role="status">{saved && <Check size={15}/>} {saved ? t.saved : t.failed}</span>
       </div>
+      <div className="session-actions">
+        <button onClick={()=>{setStudio(state=>freshStudio(state));setJson('');setReviewError('');setMode('local')}}><Plus size={15}/>{t.newSong}</button>
+        {!hasDraft(draft)&&hasDraft(last)&&<button onClick={()=>restore(last)}>{t.resumeLast}</button>}
+      </div>
+      <div className="provider-bar" aria-label={t.services}>
+        <div><strong>{t.textProvider}</strong><small>{t.manualMode}{import.meta.env.MODE === 'codex'?' · Codex': ''}</small></div>
+        <select aria-label={t.textProvider} value={provider} onChange={e=>{
+          const id=e.target.value as typeof provider;setProvider(id)
+          try{localStorage.setItem((storageKey??'lyrics-studio.v1')+'.ai',id)}catch{}
+        }}>{aiProviders.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>
+        <a className="link-button" href={selectedProvider.url} target="_blank" rel="noreferrer">{t.openProvider}</a>
+        <button onClick={()=>setMode('ai')}>{t.prepareReview}</button>
+        <a className="link-button" href="#music">{t.musicProvider}: Suno</a>
+      </div>
       <div className="workspace">
         <section className="panel editor-panel" aria-labelledby="editor-heading">
           <div className="panel-heading"><span className="tile"><FileText size={20}/></span><h2 id="editor-heading">{t.editor}</h2></div>
@@ -248,7 +264,7 @@ function App() {
               <p className="muted">{t.codexNotice}</p>
             </>}
             {browserFirst && <p className="muted">{t.browserReview}</p>}
-            <p className="muted">{t.aiHelp}</p>
+            <p className="muted">{t.aiHelp}</p><a className="link-button" href={selectedProvider.url} target="_blank" rel="noreferrer">{t.openProvider}: {selectedProvider.title}</a>
             <label>{t.prompt}<textarea ref={promptBox} rows={4} readOnly value={prompt}/></label>
             <button disabled={!counts.length} onClick={async () => {
               try { await navigator.clipboard.writeText(prompt); setMessage(t.copied) }
@@ -271,19 +287,21 @@ function App() {
           </div>}
         </section>
       </div>
-      <footer><AudioLines size={15}/> Lyrics Studio <span>v0.2</span></footer>
+      <MusicPanel draft={draft} records={studio.musicResults} notify={setMessage} restore={restore}
+        save={record=>setStudio(state=>({...state,musicResults:state.musicResults.some(old=>old.url===record.url)?state.musicResults:[record,...state.musicResults]}))}/>
+      <footer><AudioLines size={15}/> Lyrics Studio <span>v0.3 TEST</span></footer>
     </main>
     <div role="status" className={message ? 'notice' : ''}>{message && <>{message}<button onClick={() => setMessage('')} aria-label={t.close}>×</button></>}</div>
     <dialog ref={history} aria-labelledby="history-title">
       <div className="dialog-heading"><h2 id="history-title">{t.history}</h2><form method="dialog"><button>{t.close}</button></form></div>
       <p className="muted">{t.historyHelp}</p>
       <div className="section-actions">
-        <button disabled={Boolean(original)} onClick={() => {
+        <button disabled={Boolean(original)||!hasDraft(draft)} onClick={() => {
           setStudio(state => ({ ...state, original: state.draft }))
           history.current?.close()
           setMessage(t.originalSaved)
         }}>{t.saveOriginal}</button>
-        <button className="primary" onClick={() => {
+        <button className="primary" disabled={!hasDraft(draft)} onClick={() => {
           setStudio(state => ({ ...state, revisions: [snapshot(state.draft), ...state.revisions] }))
           history.current?.close()
           setMessage(t.revisionSaved)
